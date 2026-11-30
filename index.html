@@ -70,4 +70,18 @@ backup=async function(){try{let ids=[...new Set([...Object.values(db.recordings|
 restore=async function(e){try{let x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.items)||!x.history||!x.items.every(i=>typeof i.pl==='string'&&typeof i.es==='string'&&/^[a-z0-9]+$/.test(i.id)))throw Error('Nieprawidłowa kopia');if(!confirm('Zastąpić dane kopią?'))return;for(let [id,u] of Object.entries(x.files||{}))await put(id,await (await fetch(u)).blob());delete x.files;db=x;seed();save();home()}catch(e){alert(e.message)}};
 home();
 
+
+// MVP private imports and continuous playback
+const priorMediaHome=mediaHome;
+mediaHome=function(){priorMediaHome();$('mm').value='listen';$('mf').insertAdjacentHTML('afterend',`<label>Zestaw nagrań<select id="ms"><option value="imported">Zaimportowane pliki</option><option value="all">Wszystkie</option>${[...new Set(db.media.map(t=>t.group).filter(Boolean))].map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select></label><label>Import folderu<input type="file" webkitdirectory multiple onchange="addMedia(this)"></label><label>Import prywatnego pakietu audio lub fiszek (JSON)<input type="file" accept=".json" onchange="privateImport(this)"></label><button onclick="reviewSession()">Oceń ostatnią sesję</button>`);};
+const priorTracks=tracks; tracks=function(){let a=priorTracks(),v=$('ms')?.value;return !v||v==='all'?a:v==='imported'?db.media:a.filter(t=>t.group===v)};
+const priorStartMedia=startMedia;startMedia=function(){db.lastSession=[];save();priorStartMedia()};
+const priorAdvance=advanceMedia;advanceMedia=function(){if(active&&mq[mi]){db.lastSession??=[];if(!db.lastSession.some(t=>t.id===mq[mi].id))db.lastSession.push({id:mq[mi].id,name:mq[mi].name});save()}priorAdvance()};
+const priorGradeWindow=gradeWindow;gradeWindow=function(){if(active&&mq[mi]){db.lastSession??=[];if(!db.lastSession.some(t=>t.id===mq[mi].id))db.lastSession.push({id:mq[mi].id,name:mq[mi].name});save()}priorGradeWindow()};
+function reviewSession(){screen(`<div class="panel"><h2>Ostatnia sesja</h2>${(db.lastSession||[]).map((t,i)=>`<div class="panel"><b>${esc(t.name)}</b><p id="rating${i}">${['Trudne','Z wahaniem','Opanowane'][db.history[t.id]?.last]||'Bez oceny'}</p>${['Trudne','Z wahaniem','Opanowane'].map((x,r)=>`<button onclick="reviewRate(${i},${r})">${x}</button>`).join('')}</div>`).join('')}<button onclick="mediaHome()">Wróć</button></div>`)}
+function reviewRate(i,r){let t=db.lastSession[i],h=db.history[t.id]||{count:0,streak:0};h.count++;h.last=r;h.streak=r===2?h.streak+1:0;h.due=Date.now()+day*(r===0?0:r===1?1:intervals[Math.min(h.streak-1,4)]);db.history[t.id]=h;save();$('rating'+i).textContent=['Trudne','Z wahaniem','Opanowane'][r]}
+async function privateImport(el){try{let x=JSON.parse(await el.files[0].text());if(x.type!=='lab-private-v1')throw Error('Nieprawidłowy pakiet');for(let t of x.media||[]){if(db.media.some(a=>a.id===t.id))continue;await put(t.id,await(await fetch(t.data)).blob());let {data,...meta}=t;db.media.push({...meta,first:t.id});}for(let t of x.items||[]){if(!db.items.some(a=>a.id===t.id))db.items.push(t)}save();mediaHome();alert('Import zakończony')}catch(e){alert(e.message)}}
+// Use audio element for audio-only sessions; keep video for video sessions.
+const originalPlayTrack=playTrack;playTrack=async function(){if(active&&mq[mi]&&mp){let want=mq[mi].video?'VIDEO':'AUDIO';if(mp.tagName!==want){let a=document.createElement(want.toLowerCase());a.id='mplayer';a.controls=true;a.setAttribute('playsinline','');a.style.width='100%';mp.pause();mp.replaceWith(a);mp=a;}}return originalPlayTrack()};
+
 </script></html>
